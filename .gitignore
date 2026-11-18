@@ -1,0 +1,70 @@
+
+# Build output
+[Bb]in/
+[Oo]bj/
+out/
+artifacts/
+publish/
+
+# ASP.NET Core
+wwwroot/_framework/
+wwwroot/_content/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# JetBrains Rider / IntelliJ
+.idea/
+*.sln.iml
+
+# VS Code
+.vscode/
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+
+# Test results
+[Tt]est[Rr]esult*/
+[Bb]enchmarkDotNet.Artifacts/
+
+# Logs
+*.log
+logs/
+
+# Runtime files
+*.pid
+*.cache
+
+# Databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Generated files
+Generated/
+*.generated.cs
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+secrets.json
+appsettings.Development.json
