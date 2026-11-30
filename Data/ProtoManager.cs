@@ -219,6 +219,12 @@ public sealed class ProtoManager
 
         string identity = $"{descriptor.FullName}:{id}";
 
+        // If this entity is already being loaded, we have encountered a
+        // relationship cycle. Return null so the back-reference is omitted
+        // from the object graph instead of creating a circular Protobuf graph.
+        if (context.Loading.Contains(identity))
+            return null;
+
         if (context.Entities.TryGetValue(identity, out var existing))
             return existing;
 
@@ -262,83 +268,94 @@ public sealed class ProtoManager
 
         // Cache before recursively loading relationships.
         context.Entities[identity] = message;
+        context.Loading.Add(identity);
 
-        // Scalar fields.
-        foreach (var field in descriptor.Fields.InFieldNumberOrder())
+        try
         {
-            if (field.IsRepeated || IsMessageField(field))
-                continue;
-
-            string column = GetColumnName(field);
-
-            if (!row.TryGetValue(column, out var value) ||
-                value == null)
+            // Scalar fields.
+            foreach (var field in descriptor.Fields.InFieldNumberOrder())
             {
-                continue;
-            }
+                if (field.IsRepeated || IsMessageField(field))
+                    continue;
 
-            field.Accessor.SetValue(
-                message,
-                ConvertFromDatabase(value, field));
-        }
+                string column = GetColumnName(field);
 
-        // Message fields and collections.
-        foreach (var field in descriptor.Fields.InFieldNumberOrder())
-        {
-            if (IsMessageField(field) && !field.IsRepeated)
-            {
-                await LoadReferenceAsync(
-                    message,
-                    field,
-                    row,
-                    context);
-
-                continue;
-            }
-
-            if (!field.IsRepeated)
-                continue;
-
-            if (IsMessageField(field))
-            {
-                var relationship = GetRelationshipOptions(field);
-
-                switch (relationship?.Type)
+                if (!row.TryGetValue(column, out var value) ||
+                    value == null)
                 {
-                    case RelationshipType.OneToMany:
-                        await LoadOneToManyAsync(
-                            message,
-                            field,
-                            context);
-                        break;
+                    continue;
+                }
 
-                    case RelationshipType.ManyToMany:
-                        await LoadManyToManyAsync(
-                            message,
-                            field,
-                            context);
-                        break;
+                field.Accessor.SetValue(
+                    message,
+                    ConvertFromDatabase(value, field));
+            }
 
-                    // Unannotated repeated message fields are runtime-only.
+            // Message fields and collections.
+            foreach (var field in descriptor.Fields.InFieldNumberOrder())
+            {
+                if (IsMessageField(field) && !field.IsRepeated)
+                {
+                    await LoadReferenceAsync(
+                        message,
+                        field,
+                        row,
+                        context);
+
+                    continue;
+                }
+
+                if (!field.IsRepeated)
+                    continue;
+
+                if (IsMessageField(field))
+                {
+                    // Don't recursively populate collections on entities
+                    // reached through a REFERENCE relationship.
+                    if (context.ReferenceDepth > 0)
+                        continue;
+
+                    var relationship = GetRelationshipOptions(field);
+
+                    switch (relationship?.Type)
+                    {
+                        case RelationshipType.OneToMany:
+                            await LoadOneToManyAsync(
+                                message,
+                                field,
+                                context);
+                            break;
+
+                        case RelationshipType.ManyToMany:
+                            await LoadManyToManyAsync(
+                                message,
+                                field,
+                                context);
+                            break;
+                    }
+                }
+                else
+                {
+                    await LoadPrimitiveCollectionAsync(
+                        message,
+                        field,
+                        context);
                 }
             }
-            else
-            {
-                await LoadPrimitiveCollectionAsync(
-                    message,
-                    field,
-                    context);
-            }
-        }
 
-        return message;
+            return message;
+        }
+        finally
+        {
+            context.Loading.Remove(identity);
+        }
     }
 
     private async Task LoadReferenceAsync(
-        IMessage parent,
-        FieldDescriptor field,
-        Dictionary<string, object?> row,
-        LoadContext context)
+    IMessage parent,
+    FieldDescriptor field,
+    Dictionary<string, object?> row,
+    LoadContext context)
     {
         var relationship = GetRelationshipOptions(field);
 
@@ -353,14 +370,23 @@ public sealed class ProtoManager
             value == null)
             return;
 
-        var referenced = await LoadByIdAsync(
-            field.MessageType,
-            value,
-            context);
+        context.ReferenceDepth++;
 
-        if (referenced != null)
+        try
         {
-            field.Accessor.SetValue(parent, referenced);
+            var referenced = await LoadByIdAsync(
+                field.MessageType,
+                value,
+                context);
+
+            if (referenced != null)
+            {
+                field.Accessor.SetValue(parent, referenced);
+            }
+        }
+        finally
+        {
+            context.ReferenceDepth--;
         }
     }
 
@@ -809,7 +835,7 @@ public sealed class ProtoManager
                         cancellationToken);
                     break;
 
-                // Unannotated repeated message fields are runtime-only.
+                    // Unannotated repeated message fields are runtime-only.
             }
         }
     }
@@ -1516,6 +1542,12 @@ public sealed class ProtoManager
         public CancellationToken CancellationToken { get; }
 
         public Dictionary<string, IMessage> Entities { get; } = new();
+
+        // Tracks the current recursive loading path. Unlike Entities, this
+        // only contains entities whose relationships are still being loaded.
+        public HashSet<string> Loading { get; } = new();
+
+        public int ReferenceDepth { get; set; }
 
         public LoadContext(
             DbConnection connection,

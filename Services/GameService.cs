@@ -15,10 +15,15 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
         var dbSystems = await manager.GetAllAsync<Weckest.Game.System>(context.CancellationToken);
 
         response.Systems.AddRange(dbSystems);
-
-        var remoteSystems = roomEngineClient.GetSystems(
-           new Empty()
-        );
+        var remoteSystems = new GameSystems();
+        try
+        {
+            remoteSystems = roomEngineClient.GetSystems(new Empty());
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("Room Engine Not Conntected");
+        }
 
         foreach (var system in remoteSystems.Systems)
         {
@@ -62,7 +67,7 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
     public override async Task<Empty> DeleteAction(Action request, ServerCallContext context)
     {
         await manager.DeleteAsync<Action>(request.Id);
-        return new Empty();;
+        return new Empty(); ;
     }
 
     public override async Task<RoomEvents> GetRoomEvents(Empty empty, ServerCallContext context)
@@ -120,27 +125,18 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
         }
         else
         {
-            Console.WriteLine($"RoomEvent ID: {request.Id}");
-            Console.WriteLine($"Requirements count: {request.Requirements.Count}");
-
-            foreach (var action in request.Requirements)
-            {
-                Console.WriteLine($"Requirement: ID={action.Id}, Name={action.Name}");
-            }
-
-            Console.WriteLine($"Operations count: {request.Operations.Count}");
-
-            foreach (var system in request.Operations)
-            {
-                Console.WriteLine($"Operation: ID={system.Id}, Name={system.Name}");
-            }
             await manager.UpdateAsync(request);
         }
 
 
-        var response = roomEngineClient.UpdateRoomEvent(
-            request
-        );
+        try
+        {
+            roomEngineClient.UpdateRoomEvent(request);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("Room Engine Not Conntected");
+        }
 
         return new Empty();
     }
@@ -148,7 +144,16 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
     public override async Task<Empty> DeleteRoomEvent(RoomEvent request, ServerCallContext context)
     {
         await manager.DeleteAsync<RoomEvent>(request.Id);
-        return roomEngineClient.RemoveRoomEvent(new Name { Name_ = request.Name });
+        try
+        {
+            return roomEngineClient.RemoveRoomEvent(new Name { Name_ = request.Name });
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("Room Engine Not Conntected");
+            return new Empty();
+        }
+
     }
 
     public override async Task<Modules> GetModules(Empty request, ServerCallContext context)
@@ -167,6 +172,37 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
     public override async Task<Empty> UpdateModule(Module request, ServerCallContext context)
     {
         await manager.UpdateAsync(request);
+        try
+        {
+            roomEngineClient.UpdateModuleAsync(request);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("Room Engine Not Conntect");
+        }
+        return new Empty();
+    }
+
+    public override async Task<Empty> RegisterModule(Module request, ServerCallContext context)
+    {
+        var modules = await manager.GetAllAsync<Module>();
+
+        if (!modules.Any(m => m.DeviceId == request.DeviceId))
+        {
+            await manager.CreateAsync(request);
+        }
+        else
+        {
+            try
+            {
+                roomEngineClient.UpdateModuleAsync(modules.Where(m => m.DeviceId == request.DeviceId).FirstOrDefault());
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("Room Engine Not Conntected");
+            }
+        }
+
         return new Empty();
     }
 
@@ -183,17 +219,19 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
 
         var actions = await manager.GetAllAsync<InputAction>();
 
-        inputActions.Actions.AddRange(actions.Where(a => a.Module.Id == request.Id_));
+        inputActions.Actions.AddRange(actions.Where(a => a.Module?.Id == request.Id_));
 
         return inputActions;
     }
 
     public override async Task<Empty> UpdateInputAction(InputAction request, ServerCallContext context)
     {
-        if(request.Id == 0)
+        if (request.Id == 0)
         {
             await manager.CreateAsync(request);
-        } else {
+        }
+        else
+        {
             await manager.UpdateAsync(request);
         }
         return new Empty();
@@ -217,9 +255,128 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
         return new Empty();
     }
 
-    public override async Task<Empty> UpdateInputActioContext(InputActionContext request, ServerCallContext context)
+    public override async Task<Empty> UpdateInputActionContext(InputActionContext request, ServerCallContext context)
     {
         await manager.UpdateAsync(request);
+        try
+        {
+            roomEngineClient.UpdateInputActionContextAsync(request);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("Room Engine Not Conntected");
+        }
+        return new Empty();
+    }
+
+    public override async Task<Empty> SwitchInputActionContext(InputActionContext request, ServerCallContext context)
+    {
+        try
+        {
+            await roomEngineClient.SwithcInputActionContextAsync(request);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("Room Engine Not Connected");
+        }
+        return new Empty();
+    }
+
+    public override async Task<Items> GetItems(Empty request, ServerCallContext context)
+    {
+        Items items = new Items();
+        items.Items_.AddRange(await manager.GetAllAsync<Item>());
+        return items;
+    }
+
+    public override async Task<Empty> CreateItem(Item request, ServerCallContext context)
+    {
+        await manager.CreateAsync(request);
+        return new Empty();
+    }
+
+    public override async Task<Item> GetItem(Id request, ServerCallContext context)
+    {
+        return await manager.GetByIdAsync<Item>(request.Id_);
+    }
+
+    public override async Task<Empty> DeleteItem(Item request, ServerCallContext context)
+    {
+        await manager.DeleteAsync<Item>(request.Id);
+        return new Empty();
+    }
+
+    public override async Task<Enemies> GetEnemies(Empty request, ServerCallContext context)
+    {
+        Enemies enemies = new Enemies();
+        enemies.Enemies_.AddRange(await manager.GetAllAsync<Enemy>());
+        return enemies;
+    }
+
+    public override async Task<Enemy> GetEnemy(Id request, ServerCallContext context)
+    {
+        return await manager.GetByIdAsync<Enemy>(request.Id_);
+    }
+
+    public override async Task<Empty> CreateEnemy(Enemy request, ServerCallContext context)
+    {
+        await manager.CreateAsync(request);
+        return new Empty();
+    }
+
+    public override async Task<Empty> UpdateEnemy(Enemy request, ServerCallContext context)
+    {
+        await manager.UpdateAsync(request);
+        return new Empty();
+    }
+
+    public override async Task<Empty> DeleteEnemy(Enemy request, ServerCallContext context)
+    {
+        await manager.DeleteAsync<Enemy>(request.Id);
+        return new Empty();
+    }
+
+    public override async Task<Dungeons> GetDungeons(Empty request, ServerCallContext context)
+    {
+        Dungeons dungeons = new Dungeons();
+        dungeons.Dungeons_.AddRange(await manager.GetAllAsync<Dungeon>());
+        return dungeons;
+    }
+
+    public override async Task<Dungeon> GetDungeon(Id request, ServerCallContext context)
+    {
+        Dungeon dungeon = await manager.GetByIdAsync<Dungeon>(request.Id_);
+        if (dungeon.LootTable.Id != 0)
+        {
+            dungeon.LootTable = await manager.GetByIdAsync<LootTable>(dungeon.LootTable.Id);
+        }
+        return dungeon;
+    }
+
+    public override async Task<Empty> CreateDungeon(Dungeon request, ServerCallContext context)
+    {
+        if (request.LootTable.Id == 0)
+        {
+            request.LootTable.Id = (await manager.CreateAsync(request.LootTable)).Id;
+        }
+        await manager.CreateAsync(request);
+        return new Empty();
+    }
+
+    public override async Task<Empty> UpdateDungeon(Dungeon request, ServerCallContext context)
+    {
+        if (request.LootTable.Id == 0)
+        {
+            await manager.CreateAsync(request.LootTable);
+        }
+        await manager.UpdateAsync(request.LootTable);
+        await manager.UpdateAsync(request);
+        return new Empty();
+    }
+
+    public override async Task<Empty> DeleteDungeon(Dungeon request, ServerCallContext context)
+    {
+        await manager.DeleteAsync<Dungeon>(request.Id);
         return new Empty();
     }
 }
