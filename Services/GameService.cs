@@ -295,6 +295,12 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
         return new Empty();
     }
 
+    public override async Task<Empty> UpdateItem(Item request, ServerCallContext context)
+    {
+        await manager.UpdateAsync(request);
+        return new Empty();
+    }
+
     public override async Task<Item> GetItem(Id request, ServerCallContext context)
     {
         return await manager.GetByIdAsync<Item>(request.Id_);
@@ -303,6 +309,25 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
     public override async Task<Empty> DeleteItem(Item request, ServerCallContext context)
     {
         await manager.DeleteAsync<Item>(request.Id);
+        return new Empty();
+    }
+
+    public override async Task<Tags> GetTags(Empty request, ServerCallContext context)
+    {
+        Tags tags = new Tags();
+        tags.Tags_.AddRange(await manager.GetAllAsync<Tag>());
+        return tags;
+    }
+
+    public override async Task<Empty> CreateTag(Tag request, ServerCallContext context)
+    {
+        await manager.CreateAsync(request);
+        return new Empty();
+    }
+
+    public override async Task<Empty> DeleteTag(Tag request, ServerCallContext context)
+    {
+        await manager.DeleteAsync<Tag>(request.Id);
         return new Empty();
     }
 
@@ -340,6 +365,14 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
     {
         Dungeons dungeons = new Dungeons();
         dungeons.Dungeons_.AddRange(await manager.GetAllAsync<Dungeon>());
+        dungeons.Dungeons_.ToList().ForEach(async d =>
+        {
+            if (d.LootTable.Id != 0)
+            {
+                d.LootTable = await manager.GetByIdAsync<LootTable>(d.LootTable.Id);
+            }
+            Console.WriteLine(d.LootTable.Levels.Count);
+        });
         return dungeons;
     }
 
@@ -378,5 +411,71 @@ public class GameGrpcService(RoomEngineService.RoomEngineServiceClient roomEngin
     {
         await manager.DeleteAsync<Dungeon>(request.Id);
         return new Empty();
+    }
+
+    public override async Task<Empty> GiveItemsToPlayer(PlayerItemsRequest request, ServerCallContext context)
+    {
+        Console.WriteLine("Giving Items to Player");
+        Player player = await manager.GetByIdAsync<Player>(request.Id.Id_);
+        Inventory tempInventory = await manager.GetByIdAsync<Inventory>(player.Inventory.Id);
+        Console.WriteLine($"Temp Inventory Id: {tempInventory.Id} Size: {tempInventory.InventoryItems.Count}");
+        player.Inventory = tempInventory;
+        Console.WriteLine($"Inventory Id: {player.Inventory.Id} Size: {player.Inventory.InventoryItems.Count}");
+        if (player != null && player.Inventory != null)
+        {
+            foreach (var item in request.Items.Items_)
+            {
+                Console.WriteLine($"Item Id: {item.Id} Name: {item.Name}");
+                if (player.Inventory.InventoryItems.Any(ii => ii.Item.Id == item.Id))
+                {
+                    InventoryItem existingItem = player.Inventory.InventoryItems.FirstOrDefault(ii => ii.Item.Id == item.Id);
+                    existingItem.Count++;
+                    existingItem.Inventory = player.Inventory;
+                } else
+                {
+                    player.Inventory.InventoryItems.Add(new InventoryItem
+                    {
+                        Item = item,
+                        Count = 1,
+                        Inventory = player.Inventory
+                        
+                    });
+                }
+            }
+            Console.WriteLine("Updaing DB");
+            await manager.UpdateAsync(player.Inventory);
+            await manager.UpdateAsync(player);
+            Console.WriteLine("Done Updating DB");
+        } else
+        {
+            Console.WriteLine("Something is null");
+        }
+        Console.WriteLine("Returning");
+        return new Empty();
+    }
+
+    public override async Task<Players> GetPlayers(Empty request, ServerCallContext context)
+    {
+        Players players = new Players();
+        players.Players_.AddRange(await manager.GetAllAsync<Player>());
+        return players;
+    }
+
+    public override async Task<Player> GetPlayer(Id request, ServerCallContext context)
+    {
+        return await manager.GetByIdAsync<Player>(request.Id_);
+    }
+
+    public override async Task<Empty> CreatePlayer(Player request, ServerCallContext context)
+    {
+        await manager.CreateAsync(request);
+        return new Empty();
+    }
+
+    public override async Task<Inventory> GetInventoryForPlayer(Id request, ServerCallContext context)
+    {
+        var player = await manager.GetByIdAsync<Player>(request.Id_);
+        var inventory = await manager.GetByIdAsync<Inventory>(player.Inventory.Id);
+        return inventory;
     }
 }
